@@ -1,0 +1,278 @@
+Agentic Loop
+
+## 1. Communication Stack
+4 layers from code to Claude's servers - what each one does
+
+## 2. message.create()
+5 parameters of the core API call - required vs optional
+
+## 3. Tools = Description
+The most tested distinct - what Claude sees vs what runs
+
+## 4. The 4-step loop
+Send -> Check stop reason -> Execute tools -> Append -> Repeat
+
+## 5. Model-Driven Agency
+Claude decides what to call vs scripted automation where we do
+
+## 6. 3 Anti-Patterns
+Patterns the exam expects you to recognize and reject
+
+######################################################################
+
+## // Concept 1 of 6
+## 4 Layer Communication Stack 
+
+[Your Code]
+Python/Javascript - you write logic and call one function
+
+[Anthropic SDK]
+Libary you install - wraps HTTP complexity into simple method calls
+
+[Claude API]
+Handles API key authentication and routes the request to the right model
+
+[Claude Servers]
+Run the language model - return a structured response object
+
+// The restaurant analogy
+You -> Customer placing and order
+SDK -> Waiter taking orders
+API -> Kitchen ticketing system
+Servers -> Kitchen cooking the dish
+
+// Key takeway
+One line creates a client that handles all layers automatically - auth, retries, response parsing.
+We never write raw HTTP.
+
+## // Concept 2 of 6
+## messages.create() - 5 parameters
+
+[model] - required
+This specifies which Claude model processes the request - Opus, Sonnet, Haiku
+
+[max_tokens] - required
+Hard cap on how long Claude's response can be - set to low and responses get out off (creates a distinct stop reason)
+
+[system] - optional
+persistent instructions that shape every response - like a permanent job description for Claude
+
+[tools] - optional
+Declares what action Claude is allowed to request - essential for agentic behavior
+
+[messages] - optional
+Full conversation history = every user and assistant message exchanged so far.
+This is what makes the loop work
+
+The agentic loop power lives in messages and tools together.
+Tools tells Claude what it can do.
+Messages carry the growing record of what it's already done.
+
+## // Concept 3 of 6
+## Tools = Descriptions, Not Code
+
+# // What Claude sees (Tool Definition)
+name: "get_weather"
+description: "Get current weather for a city. Claude reads this to decide when to call the tool"
+input_schema: {"city": "string"}
+
+# // What your code does (Execution)
+Claude responds with: {tool_use_id, name, input}
+Your code reuns the actual function - API call, DB query, file read
+Result returned to Claude as a tool_result message
+
+Tools are not code, they are descriptions.
+When you give Claude a tool, you give it three things - [name, description, input schema]
+
+When Claude decides to use a tool, it  responds with a structured block saying. "Call this tool by name with this inputs".
+Your code receives that instrudtions and runs the actual implementation, 
+whether that's calling weather API, querying a database or reading a file.
+The result back to Claude as a tool result message.
+The pattern is clean.
+Claude decides what to call.
+Your code decides how to execute it.
+For the exam, any questions about giving Claude the ability to perform an action, the answer always involves a tool description plus a seperate function that does the work.
+
+## // Concept 4 of 6
+## The Response Object - 2 critical fields
+
+Every call to message.create() returns a structured response object.
+Two fields metter in every loop iteration.
+
+# First field
+stop_reason
+[stop_reason] - why Claude stop generationg
+[end_turn] - means Claude is done
+[tool_use] - means Claude wants your code to act first
+[max_tokens] - means the response was cut off before Claude finished
+
+# Second Field
+Content []
+Array of Blocks
+type: "text" - block contains Claude's narration of final answer
+type: "tool_use" - black has three fields
+
+# // tool_use block fields (critical)
+ID - uniquely identifies this call. Must match whend sending result back
+name - name of the tool Claude wants to call
+input - arguments Claude chose based on context
+Note: Tool results go back as user role messages - wrapped in tool_result block with the matching ID
+
+## // Concept 4 of 6
+## The 4-Step Agentic Loop
+
+The agentic loop is 4 steps repeated until Claude signals it's done.
+
+Step 1:
+    call messages.create() with the complete messages array and your tool definitions  
+    Claude receives the full conversation history, every prior message, every tool call, every result. 
+
+Step 2:
+    check stop_reason.This is the only decision point.
+    If it's end_turn, exit and return the answer.
+    If it's tool_use, continue to step three.
+
+Step 3:
+    execute every tool Claude requested.
+    Scan the content array, find all tool_use blocks, run each implementation, collect the results with their IDs.
+    Claude may request more than one tool. Execute all of them before continuing.
+
+Step 4:
+    append Claude's full response as an assistant message,
+    then append all tool result as a user message and loop back to step one.
+
+## Walkthrough / Example
+
+Task: Get the weather in both Tokyo and Paris.
+Iteration 1: 
+    The messages array has one item, the user's question.
+        Messages: [user: "get weather in Tokyo and Paris"]
+        stop_reason: tool_use - Claude requests get_weather("Tokyo"). Your code executes, returns result
+    Claude responds, requests get_weather for Tokyo
+    Stop reason is tool_use, so we continue.
+    Your code calls the weather implementation and gets a result.
+
+Iteration 2:
+    The messages array now has 3 items. Claude reads all of it, sees it has Tokyo's weather,
+    and nwo requests get_weather for Paris.
+        Messages: [user, assistant(Tokyo call), user(Tokyo result)] - 3 items
+        stop_reason: tool_use - Claude sees Tokyo done, requests get_weather("Paris").
+    Same pattern, execute, collect result, append.
+
+Iteration 3:
+    Messages has five items. Claude reads the full history, sees it has both cities,
+    and responds with a text block summarizing both answers.
+        Messages: [user, asst, user(Tokyo), asst(Paris call), user(Paris result)] - 5 items
+        stop_reason: end_turn - Claude has both results, generates final answer. Loop exits
+
+Key insight: You never told Claude to check Paris next.
+Claude figured it out by reading the growing conversation history - knowing what it already fetched and missing.
+
+## // Concept 5 of 6
+## Model-Driven Agency
+## Scripted Automation vs Model-Driven Agency
+
+# // Pre-Configured scripting
+Step 1: always search
+Step 2: always calendar check
+Step 3: always payment
+
+Order is hardcoded - runs all steps regardless
+Cannot adapt if steps returns unexpected data
+You are the plannde - Claude fills blank
+
+This is automation, not agency!!
+
+# // Model-Driven Agency
+Claude reads conversation context each iteration
+Decides what tool to call bases on what it knows so far
+Calls one toll if that's all that's needed - exits early
+
+Adopts to unexpected results automatically
+Exits as soon as the goal is met
+Claude is the planner - your code executes
+
+This is true agency!!
+
+Exam rule: How should a Claude agent decide which API to call?
+    Claude reads tool descriptions and conversation context and decides.
+    Not: your code checks a condition and routes.
+
+### stop_reason - Deep Dive
+
+tool_use means Claude is NOT done. It needs to call a tool to continue
+-> Find all tool_use blocks -> executes every one -> append results -> loop back to Step 1
+
+end_turn means Claude is done. It has all information needed and produced the final answer.
+-> Break out of loop -> return the text content to the user
+
+max_tokens means the response was cut off before Claude finished, because it hit the token limit you set.
+-> The answer or tool call may be incomplete. Handle carefully - surface as error or continue with caution.
+
+Critical: Never parse Claude's text output to decide wheather to continue. 
+Checking for "done" or "finished" is fragile.
+stop_reason is structured, deterministic and always present.
+
+## // Concept 6 of 6
+### 3 Anti-Patterns to Avoid
+
+Anti-pattern 1: Text parsing for loop control
+    Checking Claude's text for words like "done" or "finished" to exit the loop.
+    Natural language varies - Claude might say "done with step 1" while still mid-task.
+    ALWAYS USE stop_reason.
+
+Anti-pattern 2: Fixed iteration cap as primary control
+    for i in range(5) : as the main loop. A cap of 5 cuts off a 6-step task mid-execution.
+    A safety counter as fallback is fine - but primary exit must always be stop_reason == end_turn
+
+Anti-pattern 3: Keywoard detection for tool routing
+    Checking if Claude's text mentions a toll name to decide what to call.
+    Claude's wording varies and it may mention a tool without requesting it.
+    Read the structured tool_use blocks in the content array.
+
+### 7 Things You Must Know
+
+1. Loop pattern:
+    send -> check stop_reason -> execute tools -> append -> repeat until end_turn
+
+2. Tools are descriptions:
+    name + description + schema. Claude never sees your implementation.
+
+3. stop_reason is the only control signal:
+    Never parse Claude's text to decide whether to continue.
+
+4. Messages array grows every iteration:
+    Claude sees full history and knows what it did and what's missing.
+
+5. Model-driven:
+    Claude decides what to do next.
+    Your code is the executor, not the planner.
+
+6. Tool results:
+    go back as user role messages, wrapped in tool_result block with the matching ID.
+
+7. Use while True wth safety counter as fallback:
+    Never use fixed range(N) as the primary exit condition.
+
+### Quick recap - Agentic loops
+
+5 parameters of message.create():
+    1. model
+    2. max_tokens
+    3. system
+    4. tools
+    5. messages
+
+4-step loop:
+    Send -> check stop_reason -> execute tools -> append result -> repeat
+
+Tools are descriptions, not code:
+    Claude sees name + schema, your code runs the actual function
+
+stop_reason is the only control signal:
+    end_turn exist loop, tool_use triggers execution
+
+3 anti-patterns:
+    parsing text for tool calls
+    fixed iteration cap
+    keyword detection loops
