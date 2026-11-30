@@ -1,1 +1,52 @@
 ### Multi-Agent Coordinator
+
+## Hub-and-spoke coordinator pattern
+## Isolated context - what each agent sees
+## 5 coordinator responsibilities
+## The task tool for delegation
+## Parallel vs sequential execution
+## Dynamic routing & structured handoffs
+
+######################################################################
+
+# Why move to Multi-Agent system ?
+There are 4 situations where you have no choice.
+
+1. Fixed Context Window
+    Long, complex tasks overflow what a single agent can hold.
+    You need to partition work across agents with seperate contexts.
+
+2. Specialization
+    Sub-agents get focused system prompts tailored to a narrow domain.
+    A research agent, a writer agent, a code agent - each tuned for its task.
+
+3. Parallelism
+    Independent subtask run simaltaneously - multiple Task calls in one response.
+    The SDK launches them all at onece, dramatically faster.
+
+4. When One Agent is Enough
+    Don't over-engineer. 
+    Multi-agent only when these constraints actually apply
+
+
+# Hub-and-Spoke architecture
+Hub-and-Spoke architecture is the standart pattern for multi-agent systems
+
+                          ###############################
+                          #         COORDINATOR         #
+                          # Hub - orchestrates all work #
+                          ###############################
+                                         #
+                      #######################################
+                      #                  #                  #
+                      #                  #                  #
+                #############      #############      #############
+                #  RESEARCH #      #  ANALYSIS #      #  WRITING  #
+                #  Subagent #      #  Subagent #      #  Subagent #
+                #     A     #      #     B     #      #     C     #
+                #############      #############      #############
+
+# Isolated context - what each agent sees
+
+
+# 5 coordinator responsibilities
