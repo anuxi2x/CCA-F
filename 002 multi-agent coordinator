@@ -1,14 +1,15 @@
 ### Multi-Agent Coordinator
 
-## Hub-and-spoke coordinator pattern
-## Isolated context - what each agent sees
-## 5 coordinator responsibilities
-## The task tool for delegation
-## Parallel vs sequential execution
-## Dynamic routing & structured handoffs
+## 1. Hub-and-spoke coordinator pattern
+## 2. Isolated context - what each agent sees
+## 3. 5 coordinator responsibilities
+## 4. The task tool for delegation
+## 5. Parallel vs sequential execution
+## 6. Dynamic routing & structured handoffs
 
 ######################################################################
 
+## // Concept 1 of 7
 # Why move to Multi-Agent system ?
 There are 4 situations where you have no choice.
 
@@ -28,9 +29,22 @@ There are 4 situations where you have no choice.
     Don't over-engineer. 
     Multi-agent only when these constraints actually apply
 
-
-# Hub-and-Spoke architecture
+## // Concept 2 of 7
+# 1. Hub-and-Spoke architecture
 Hub-and-Spoke architecture is the standart pattern for multi-agent systems
+Coordinator is the HUB
+Each sub-agent is the spoke
+
+# Rule 1. All communications go to the coordinator. 
+    Subagents never send messages to each other.
+
+# Rule 2. Coordinator owns error handling
+    If a sub-agents fails, the coordinator decides to retry, use a fallback, or degrade gracefully.
+    Subagents dont manage their own failures
+
+# Rule 3. Coordinator controls information flow
+    The coordinator decides exactly what context each subagent receives.
+    No subagent gets the full coordinator history unless explicitly passed
 
                           ###############################
                           #         COORDINATOR         #
@@ -46,7 +60,188 @@ Hub-and-Spoke architecture is the standart pattern for multi-agent systems
                 #     A     #      #     B     #      #     C     #
                 #############      #############      #############
 
+## // Concept 3 of 7
 # Isolated context - what each agent sees
+Subagents start completelty fresh - like a new hire given only single task brief.
+The coordinator must explicitly include everything a subagent need to do its job.
+Never assume inherited context.
 
+// Coordinator sees
+    ✅Original user request
+    ✅Its own reasining and chain-of-thought
+    ✅All Task tool calls it has made
+    ✅All tool_result responses received back
+    ✅Full conversation history with the user
 
+// Subagent sees
+    ✅Its own system prompt (AgentDefinition)
+    ✅The prompt the coordinator explicitly passed
+    ❌Coordinator's conversation history
+    ❌Other subagents results or prompts
+    ❌Any context not explicitly included
+
+## // Concept 4 of 7
 # 5 coordinator responsibilities
+The coordinator has 5 distinct responsibilities
+These run inside its own agentic loop, and they run in order.
+
+# [Responsibility 1] - Decompose
+    Break the user request into non-overlapping subtasks with clear, distinct scopes for each subagent.
+
+# [Responsibility 2] - Delegate
+    Issue Task tool calls, one per subagent, with a fully specified prompt that includes everything that agent needs.
+
+# [Responsibility 3] - Aggregate
+    Collect all subagent results and synthesize into a unified, coherent view.
+
+# [Responsibility 4] - Evaluate
+    Check quality and cmpleteness. If there are gaps, the coordinator redelegates.
+
+# [Responsibility 5] - Respond
+    Deliver the final answer to the user, but only when the queality check passes.
+
+## // Concept 5 of 7
+# The task tool for delegation
+# The Task tool - 4-Step Delegation
+
+The Task tool has 4 steps from the coordinator call to the result coming back
+
+# [Step 1] - Coordinator Emits Task Call
+    The coordinator's response includes a tool_use with type: "task", the target agent name, and a fully specified prompt.
+
+# [Step 2] - SDK Launches Fresh Claude Instance
+    The SDK sees the Task call and launches a fresh Claude instance:
+    using the target agent's agent definition, system prompt, tools, model settings.
+
+# [Step 3] - Subagent Runs Its Own Agentic Loop
+    The subagent executes its own 4-step loop independently, including any tool calls it needs, until it reaches end_turn
+
+# [Step 4] - Result Returned as tool_result
+    The subagents final response comes back into the coordinator's message history as a tool_result
+    Critical: coordinator's allowed_tools must include "Task" or the SDK will reject the call
+
+
+## Parallel vs sequential execution
+
+// Parallel
+Multiple Task Calls in One Response
+Coordinator returns two or more Task tool calls in a single response block
+SDK launches all subagents simultaneously
+Use when tasks are fullt independent and dont share data
+Example: Research agent + writing agent both start at the same time when neither need to other's output first
+
+// Sequential
+One Task Call Per Loop Iteration
+Coordinator issues one Task call per loop turn - waits for result before continuing
+Subagents run one at a time
+Use when step N+1 depends on the output of step N
+Test: If any subagent's prompt needs another subagent's utput -> sequential
+
+## // Concept 4 of 7
+## Dynamic routing & Work Partitioning
+Two more patterns the coordinator uses, dynamic routing and work partitioning.
+Both are about efficency and correctness.
+
+// DYNAMIC ROUTING
+Means the coordinator evaluates the request first, then decides which subagents to invoke, not always all of them.
+A simple query can be handled directly. 
+Over-invoking burns tokens and adds latency.
+❌Always trigger the full pipeline regardless of request complexity
+
+// WORK PARTITIONING
+Means each subagent has a disctinct, non-overlapping scope - no two agents work on the same data.
+If two agents search the same data, that's bad decomposition.
+Good decomposition, one agent handles web resources, another handles internal data, no overlap.
+✅Good: Research = web sources. Analysis = Internal data. Writing = synthesis only.
+
+## Iterative Refinement & Structured Handoffs
+Both about quality control
+
+// ITERATIVE REFINEMENT
+After receiveing a subagent result, the coordinator evaluates it.
+If there are gapt, it re-delegates to the same or another agent.
+The evaluate step in the 5 responsibilities can run more than once.
+
+// STRUCTURED HANDOFFS
+Each finding from a subagent must be tagged with: source name, URL, date.
+Raw text is unverifiable.
+Structured handoffs are citable, auditable, and useful for the coordinator synthesis step.
+❌Raw                       ✅Structured
+"The paper says..."          source + URL + date
+
+
+## // Concept 7 of 7
+### 5 Anti-Patterns to Recognize
+
+1. Direct Subagent-to-Subagent Communication
+    Subagents never message each other.
+    All coordination goes through the coordinator.
+    Any design that bypasses this breaks the hub-and-spoke pattern.
+
+2. Assuming Inherited Context
+    Subagents start fresh.
+    Never assume they know the user's original request, previous subagent outputs,
+    or coordinator reasining unless explicitly passed.
+
+3. Always-On Full Pipeline
+    Triggering all subagents on every request regardless of complexity.
+    Dynamic routing exists for a reason - over-invoking burns tokens and adds latency.
+
+4. Overly Narrow Decomposition
+    Spitting tasks so finely that subagents have overlapping scopes - both agents end up doing the same thing.
+    It producing duplicate work.
+
+5. Raw Text Handoffs
+    Passing unstructured text between agents with no source attribution.
+    Result become unverifiable - always use structured handoffs with source, URL, data tags.
+
+### 9 Takeaways
+
+1. Hub-and-spoke
+    coordinator at center, subagents as spokes, no direct communications between spokes.
+
+2. Isolated context
+    subagents start fresh, coordinator must explicitly pass all needed context. Never assume inheritance
+
+3. Coordinator 5 responsibilities
+    Decompose -> Delegate -> Aggregate -> Evaluate -> Respond
+
+4. Task tool
+    spawn subagentes as fresh Claude instances. allowed_tools must include "Task"
+
+5. Parallel execution
+    multiple Task calls in one response, SDK runs them simultaneously for independent tasks.
+
+6. Sequential execution
+    one Task call per loop turn, used when step N+1 needs spep N output
+
+7. Dynamic routing
+    only invoke the subagents actually needed for the request. Evaluate the request first, then decide.
+
+8. Structured handoffs
+    every finding from a subagent must carry source name, URL, date.
+
+9. Iterative refinement
+    the coordinator evaluates result and re-delagates if there are gaps found before final response
+
+### Quick recap - multi-agent coordinator
+
+Hub-and-spoke architecture:
+    The coordinator sits at the center and specialist subagents live at the spokes.
+    Each one owns a single skill.
+
+Isolated context:
+    Each subagents starts completely blank.
+    It has zero memory of the coordinator's conversation. You must pass ewverything it needs.
+
+5 coordinator jobs:
+    Decompose -> Delegate -> Aggregate -> Evaluate -> Respond, in that order.
+
+Parallel vs Sequential:
+    Parallel means asyncio.gather()
+    Sequential means an await chain
+    You choose based on data dependencies, not preference.
+
+Dynamic routing beats pipeline:
+    Invoke only the agents actually needed.
+    Dont spin up everyone on every request
